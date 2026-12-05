@@ -70,7 +70,7 @@ if(NBAJAM_UWP)
     set(REXPORT_GUEST_PROFILER OFF CACHE BOOL "" FORCE)
     list(REMOVE_ITEM NBAJAMOFE_SOURCES src/mod_swap.cpp src/watchdog.cpp)
     list(APPEND NBAJAMOFE_SOURCES src/uwp_platform.cpp src/uwp_fromapp.cpp src/ps3_mod.cpp
-        src/thread_load.cpp)
+        src/thread_load.cpp src/uwp_sampler.cpp)
 
     # The mod apps open PS3 mods themselves (src/ps3_mod.cpp), whose archives
     # are zlib inside. miniz is zlib in one file.

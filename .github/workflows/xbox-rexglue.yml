@@ -398,7 +398,7 @@ jobs:
         with:
           name: linker-maps
           path: out/maps
-          retention-days: 1
+          retention-days: 7
 
       - uses: actions/upload-artifact@v4
         with:

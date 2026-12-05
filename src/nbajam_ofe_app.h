@@ -18,6 +18,7 @@
 #include "window_title.h"
 #if NBAJAM_UWP
 #include "thread_load.h"
+#include "uwp_sampler.h"
 #include "uwp_platform.h"
 #endif
 #if NBAJAM_IOS
@@ -222,6 +223,9 @@ class NbajamOfeApp : public rex::ReXApp {
 #if NBAJAM_UWP
     // fps.txt says which threads are busiest; see src/thread_load.cpp.
     NbaThreadLoadUse(runtime());
+    // profile.txt says which of the game's functions use that time; see
+    // src/uwp_sampler.cpp.
+    NbaSamplerStart(runtime());
 #endif
     // A game that stops dead says nothing about why on its own.
     NbaStartWatchdog();
