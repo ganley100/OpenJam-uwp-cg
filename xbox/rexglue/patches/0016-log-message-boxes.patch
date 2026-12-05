@@ -1,0 +1,15 @@
+diff --git a/src/kernel/xam/xam_ui.cpp b/src/kernel/xam/xam_ui.cpp
+index 5a572ce..b8cd4b1 100644
+--- a/src/kernel/xam/xam_ui.cpp
++++ b/src/kernel/xam/xam_ui.cpp
+@@ -293,6 +293,10 @@ u32 XamShowMessageBoxUI_entry(u32 user_index, mapped_wstring title_ptr, mapped_w
+     buttons.push_back(rex::string::to_utf8(button));
+   }
+ 
++  // OpenJam: what the game asked, so a box answered on its own is not lost.
++  REXKRNL_WARN("XamShowMessageBoxUI: \"{}\" - \"{}\" ({} button(s), default {})", title,
++               text_str, button_count, uint32_t(active_button));
++
+   X_RESULT result;
+   if (REXCVAR_GET(headless)) {
+     // Auto-pick the focused button.

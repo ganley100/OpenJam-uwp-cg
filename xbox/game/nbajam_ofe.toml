@@ -19,9 +19,8 @@ frame_rate_limit = 0
 present_interval = 0
 present_fps_limit = 0
 
-# Saves: progress does not survive quitting the game on the console. Every
-# kernel call the game makes - its profile settings, its save content, the
-# storage device it is offered - goes into the log in full until that is
-# fixed. The rest of the log stays at warnings.
-[log.levels]
-krnl = "debug"
+# Message boxes the game puts up (XamShowMessageBoxUI) are answered with
+# their default button, as pressing A did: on the console one could sit
+# unseen over a black screen at start until A was pressed. What each one
+# said is still logged, as a warning.
+headless = true
