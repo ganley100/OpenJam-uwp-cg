@@ -85,6 +85,10 @@ bool ReadFile(const fs::path& path, std::vector<uint8_t>& out) {
 bool WriteFile(const fs::path& path, const std::vector<uint8_t>& data) {
   std::error_code ec;
   fs::create_directories(path.parent_path(), ec);
+  // A mod's game folder shares the plain game's files by hard link where the
+  // console allows it: writing through the link would change the plain game
+  // too, so the name is let go of first and a file of its own made.
+  fs::remove(path, ec);
   std::ofstream out(path, std::ios::binary | std::ios::trunc);
   if (!out) return false;
   out.write(reinterpret_cast<const char*>(data.data()), std::streamsize(data.size()));
@@ -599,6 +603,8 @@ bool Skip(const std::string& mapped) {
 bool CopyOver(const fs::path& from, const fs::path& to) {
   std::error_code ec;
   fs::create_directories(to.parent_path(), ec);
+  fs::remove(to, ec);   // possibly a hard link to the plain game's file; see WriteFile
+  ec.clear();
   fs::copy_file(from, to, fs::copy_options::overwrite_existing, ec);
   return !ec;
 }

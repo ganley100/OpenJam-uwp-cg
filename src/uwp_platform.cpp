@@ -262,6 +262,51 @@ bool HasOpenedMod(const fs::path& dir) { return !OpenedMod(dir).empty(); }
 // into work\game from what is in `work` (or, failing that, `shared`), and
 // with the mod `variant` put on it once from `mod_dir` when variant is not
 // empty. Returns the game's root, or nothing with the reason in status.
+// The plain game, for a mod to be put on: each file hard-linked where the
+// console allows it, so the mod's folder takes room only for what the mod
+// changes, and copied where it does not. The mod is applied by replacing
+// files, never writing into them (src/ps3_mod.cpp), so the plain game is
+// left as it was.
+struct LinkCount {
+  int linked = 0, copied = 0;
+  uintmax_t copied_mb = 0;
+  bool failed = false;
+};
+
+LinkCount LinkTree(const fs::path& from, const fs::path& to) {
+  LinkCount c;
+  std::error_code ec;
+  fs::create_directories(to, ec);
+  for (auto it = fs::recursive_directory_iterator(from, ec);
+       !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
+    std::error_code fec;
+    const fs::path t = to / it->path().lexically_relative(from);
+    if (it->is_directory(fec)) {
+      fs::create_directories(t, fec);
+      continue;
+    }
+    if (!it->is_regular_file(fec)) continue;
+    fs::create_directories(t.parent_path(), fec);
+    fs::remove(t, fec);
+    fec.clear();
+    fs::create_hard_link(it->path(), t, fec);
+    if (!fec) {
+      ++c.linked;
+      continue;
+    }
+    fec.clear();
+    fs::copy_file(it->path(), t, fs::copy_options::overwrite_existing, fec);
+    if (fec) {
+      c.failed = true;
+      return c;
+    }
+    ++c.copied;
+    c.copied_mb += it->file_size(fec) >> 20;
+  }
+  if (ec) c.failed = true;
+  return c;
+}
+
 fs::path PrepareGame(const fs::path& work, const fs::path& shared, const fs::path& local,
                      bool direct, const std::string& variant, const fs::path& mod_dir,
                      std::ostream& status) {
@@ -301,15 +346,17 @@ fs::path PrepareGame(const fs::path& work, const fs::path& shared, const fs::pat
   if (root.empty() && !shared.empty()) {
     // A mod app, from the plain game's folder.
     if (const fs::path from = GameIn(shared); !from.empty()) {
-      status << "copying the game in " << from.string() << " into " << game.string() << "\n";
+      status << "sharing the game in " << from.string() << " into " << game.string() << "\n";
       status.flush();
-      fs::copy(from, game, fs::copy_options::recursive | fs::copy_options::overwrite_existing,
-               ec);
+      const LinkCount c = LinkTree(from, game);
+      status << c.linked << " file(s) shared with the plain game, " << c.copied
+             << " copied (" << c.copied_mb << " MB)\n";
       fs::remove(game / marker_name, ec);
-      if (!fs::exists(game / "default.xex", ec)) {
-        status << "copying it failed (" << ec.message() << ")\n";
+      if (c.failed || !fs::exists(game / "default.xex", ec)) {
+        status << "copying it failed\n";
         return {};
       }
+      fs::remove(game / base_name, ec);   // a link to the plain game's own
       std::ofstream(game / base_name) << "copied\n";
       root = game;
     } else {
