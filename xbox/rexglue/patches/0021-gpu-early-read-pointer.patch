@@ -1,0 +1,41 @@
+diff --git a/src/graphics/command_processor.cpp b/src/graphics/command_processor.cpp
+index f70d33b..13fec84 100644
+--- a/src/graphics/command_processor.cpp
++++ b/src/graphics/command_processor.cpp
+@@ -49,6 +49,13 @@ REXCVAR_DEFINE_INT32(gpu_frame_wait_address, 0, "GPU",
+ REXCVAR_DEFINE_INT32(gpu_frame_wait_max_us, 0, "GPU",
+                      "Longest the GPU waits on gpu_frame_wait_address, in microseconds");
+ 
++// OpenJam: tell the game how far the GPU has read after every packet, not
++// only once it has done all it was given. The game's render thread waits on
++// that to reuse ring buffer space; told only at the end of a batch, it sat
++// idle the whole time the GPU worked through it, and the two took turns.
++REXCVAR_DEFINE_BOOL(gpu_early_read_pointer, true, "GPU",
++                    "Report the GPU's ring buffer progress as it goes");
++
+ REXCVAR_DEFINE_BOOL(clear_memory_page_state, true, "GPU",
+                     "Refresh page-valid state from GPU-written memory at frame end. "
+                     "Disable for minor CPU overhead reduction, but may break memory coherency.")
+@@ -631,6 +638,10 @@ uint32_t CommandProcessor::ExecutePrimaryBuffer(uint32_t read_index, uint32_t wr
+   memory::RingBuffer reader(memory_->TranslatePhysical(primary_buffer_ptr_), primary_buffer_size_);
+   reader.set_read_offset(read_index * sizeof(uint32_t));
+   reader.set_write_offset(write_index * sizeof(uint32_t));
++  const bool openjam_early = REXCVAR_GET(gpu_early_read_pointer) && read_ptr_writeback_ptr_;
++  uint32_t* openjam_writeback =
++      openjam_early ? reinterpret_cast<uint32_t*>(memory_->TranslatePhysical(read_ptr_writeback_ptr_))
++                    : nullptr;
+   do {
+     if (!ExecutePacket(&reader)) {
+       // This probably should be fatal - but we're going to continue anyways.
+@@ -638,6 +649,11 @@ uint32_t CommandProcessor::ExecutePrimaryBuffer(uint32_t read_index, uint32_t wr
+       assert_always();
+       break;
+     }
++    if (openjam_writeback) {
++      // Everything before here has been read: the game may write over it.
++      memory::store_and_swap<uint32_t>(openjam_writeback,
++                                       uint32_t(reader.read_offset() / sizeof(uint32_t)));
++    }
+   } while (reader.read_count());
+ 
+   OnPrimaryBufferEnd();
