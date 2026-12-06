@@ -24,3 +24,13 @@ present_fps_limit = 0
 # unseen over a black screen at start until A was pressed. What each one
 # said is still logged, as a warning.
 headless = true
+
+# The GPU's wait before each frame for the last one to have been shown
+# (the address is the one the log's WAIT_REG_MEM lines put at the top,
+# "mem 07243006", without its last two bits). The frame's work runs just
+# over a display refresh, and this wait then held a match to 30 drawn.
+# gpu_frame_wait_max_us is how long the wait may last: 0 starts the next
+# frame at once; 16000 is about a refresh. gpu_frame_wait_address = 0
+# waits as the game asks.
+gpu_frame_wait_address = 0x07243004
+gpu_frame_wait_max_us = 0
