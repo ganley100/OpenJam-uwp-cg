@@ -226,6 +226,7 @@ class NbajamOfeApp : public rex::ReXApp {
     // profile.txt says which of the game's functions use that time; see
     // src/uwp_sampler.cpp.
     NbaSamplerStart(runtime());
+    NbaUwpFastTimer();
 #endif
     // A game that stops dead says nothing about why on its own.
     NbaStartWatchdog();

@@ -36,3 +36,7 @@ std::string NbaUwpChoice();
 // Keeps B for the game. On the console B is also the system's Back, and an
 // app that leaves Back unhandled is closed back to the home screen.
 void NbaUwpKeepBackButton();
+
+// Asks Windows for 1 ms timer precision, so the game's short sleeps wake on
+// time rather than on the default 15.6 ms tick. Once, at startup.
+void NbaUwpFastTimer();

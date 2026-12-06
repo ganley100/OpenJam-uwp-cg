@@ -45,6 +45,14 @@
 
 #include <rex/logging.h>
 
+#if WINAPI_FAMILY == WINAPI_FAMILY_APP
+extern "C" __declspec(dllimport) BOOL WINAPI GetModuleHandleExW(DWORD flags, LPCWSTR name,
+                                                                HMODULE* module);
+#endif
+#ifndef GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT
+#define GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT 0x00000002
+#endif
+
 std::filesystem::path NbaUwpLocalState() {
   try {
     return std::filesystem::path(std::wstring(
@@ -692,3 +700,25 @@ void NbaStartWatchdog() {}
 void NbaWatchdogWatchWindow(void*) {}
 
 void NbaWatchdogCreate(rex::ui::ImGuiDrawer*) {}
+
+// Windows wakes a sleeping thread on its timer tick, which is 15.6 ms
+// unless something asks for finer. The game sleeps for a millisecond here
+// and there to pace itself and its threads; at the default tick each of
+// those can cost a quarter of a 60 Hz frame. timeBeginPeriod is not offered
+// to an app, so ntdll is asked directly; without it nothing changes.
+void NbaUwpFastTimer() {
+  using SetResolutionFn = LONG(NTAPI*)(ULONG, BOOLEAN, PULONG);
+  HMODULE ntdll = nullptr;
+  if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, L"ntdll.dll", &ntdll) ||
+      !ntdll) {
+    return;
+  }
+  auto set = reinterpret_cast<SetResolutionFn>(GetProcAddress(ntdll, "NtSetTimerResolution"));
+  if (!set) {
+    REXLOG_WARN("timer: NtSetTimerResolution is not available");
+    return;
+  }
+  ULONG actual = 0;
+  const LONG status = set(10000, TRUE, &actual);   // 1 ms, in 100 ns units
+  REXLOG_WARN("timer: resolution {:.2f} ms (status {:08X})", actual / 10000.0, uint32_t(status));
+}
