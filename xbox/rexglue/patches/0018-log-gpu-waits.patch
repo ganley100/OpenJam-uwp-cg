@@ -1,0 +1,98 @@
+diff --git a/src/graphics/command_processor.cpp b/src/graphics/command_processor.cpp
+index 9beb99e..4dc5a99 100644
+--- a/src/graphics/command_processor.cpp
++++ b/src/graphics/command_processor.cpp
+@@ -10,6 +10,7 @@
+  */
+ 
+ #include <algorithm>
++#include <chrono>
+ #include <cinttypes>
+ #include <cmath>
+ #include <cstring>
+@@ -975,6 +976,61 @@ bool CommandProcessor::ExecutePacketType3_INDIRECT_BUFFER(memory::RingBuffer* re
+   return true;
+ }
+ 
++// OpenJam: what the GPU command thread waits on, and for how long. Every
++// ten seconds the waits that took the most time go into the log: the
++// register or memory address polled, how it is compared, the value waited
++// for and the last value seen. Only the command thread runs these, so the
++// table needs no lock.
++namespace {
++struct OpenJamWait {
++  uint32_t addr = 0, info = 0, mask = 0, ref = 0, last = 0;
++  uint64_t count = 0, polls = 0, ns = 0;
++};
++OpenJamWait openjam_waits[32];
++std::chrono::steady_clock::time_point openjam_waits_since{};
++
++void OpenJamNoteWait(uint32_t addr, uint32_t info, uint32_t mask, uint32_t ref, uint32_t last,
++                     uint64_t polls, uint64_t ns) {
++  OpenJamWait* slot = nullptr;
++  for (OpenJamWait& w : openjam_waits) {
++    if (w.count && w.addr == addr && w.info == info && w.mask == mask) {
++      slot = &w;
++      break;
++    }
++    if (!w.count && !slot) slot = &w;
++  }
++  if (!slot) slot = &openjam_waits[31];
++  if (!slot->count) {
++    slot->addr = addr;
++    slot->info = info;
++    slot->mask = mask;
++  }
++  slot->ref = ref;
++  slot->last = last;
++  slot->count++;
++  slot->polls += polls;
++  slot->ns += ns;
++  const auto now = std::chrono::steady_clock::now();
++  if (openjam_waits_since == std::chrono::steady_clock::time_point{}) openjam_waits_since = now;
++  if (now - openjam_waits_since < std::chrono::seconds(10)) return;
++  const double secs = std::chrono::duration<double>(now - openjam_waits_since).count();
++  openjam_waits_since = now;
++  OpenJamWait sorted[32];
++  std::copy(std::begin(openjam_waits), std::end(openjam_waits), sorted);
++  std::sort(std::begin(sorted), std::end(sorted),
++            [](const OpenJamWait& a, const OpenJamWait& b) { return a.ns > b.ns; });
++  for (const OpenJamWait& w : sorted) {
++    if (!w.count) break;
++    REXGPU_WARN(
++        "WAIT_REG_MEM {} {:08X} func {} mask {:08X} ref {:08X} last {:08X}: {:.1f}/s, {:.1f} ms/s "
++        "waited, {:.0f} polls/s",
++        (w.info & 0x10) ? "mem" : "reg", w.addr, w.info & 7, w.mask, w.ref, w.last,
++        w.count / secs, w.ns / 1e6 / secs, w.polls / secs);
++  }
++  for (OpenJamWait& w : openjam_waits) w = OpenJamWait{};
++}
++}  // namespace
++
+ bool CommandProcessor::ExecutePacketType3_WAIT_REG_MEM(memory::RingBuffer* reader, uint32_t packet,
+                                                        uint32_t count) {
+   SCOPE_profile_cpu_f("gpu");
+@@ -990,8 +1046,11 @@ bool CommandProcessor::ExecutePacketType3_WAIT_REG_MEM(memory::RingBuffer* reade
+   bool is_memory = (wait_info & 0x10) != 0;
+ 
+   bool matched = false;
++  const auto openjam_start = std::chrono::steady_clock::now();
++  uint64_t openjam_polls = 0;
++  uint32_t value = 0;
+   do {
+-    uint32_t value = 0;
++    ++openjam_polls;
+     if (is_memory) {
+       value =
+           *reinterpret_cast<uint32_t*>(memory_->TranslatePhysical(poll_reg_addr & ~uint32_t(0x3)));
+@@ -1053,6 +1112,10 @@ bool CommandProcessor::ExecutePacketType3_WAIT_REG_MEM(memory::RingBuffer* reade
+     }
+   } while (!matched);
+ 
++  OpenJamNoteWait(poll_reg_addr, wait_info, mask, ref, value, openjam_polls,
++                  uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(
++                               std::chrono::steady_clock::now() - openjam_start)
++                               .count()));
+   return true;
+ }
+ 
