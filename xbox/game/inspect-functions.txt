@@ -6,3 +6,10 @@
 sub_8224D490
 sub_8224AF68
 sub_8259CDE8
+#
+# The busiest guest code in a match on the One S (profile.txt, 1.1.73):
+sub_825050E0
+sub_825065F0
+sub_8254ACB0
+sub_822595E0
+sub_823CC728

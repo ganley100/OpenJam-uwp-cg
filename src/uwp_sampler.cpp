@@ -9,7 +9,8 @@
 // functions that use the time - which is what to make faster.
 //
 // profile.txt in LocalState is rewritten every fifteen seconds with the
-// totals since the app started: count, then module+offset, busiest first.
+// totals since the app started: count, module+offset and thread, busiest
+// first.
 //
 // Nothing is allocated while a thread is stopped: the address is read, the
 // thread is let go, and only then is it counted. Stopping a thread that holds
@@ -93,11 +94,17 @@ struct Watched {
   HANDLE handle;
   std::string name;
   uint64_t cpu = 0;
+  uint16_t slot = 0;   // its name's index in the names list
 };
 
+// Each sample is keyed by the thread's slot (top 16 bits) and the address,
+// so the busiest addresses can be told apart by thread.
+constexpr int kSlotShift = 48;
+constexpr uint64_t kAddressMask = (uint64_t(1) << kSlotShift) - 1;
+
 void Dump(const Api& api, const std::unordered_map<uint64_t, uint32_t>& counts,
-          const std::unordered_map<std::string, uint64_t>& per_thread, uint64_t total,
-          double seconds) {
+          const std::unordered_map<std::string, uint64_t>& per_thread,
+          const std::vector<std::string>& names, uint64_t total, double seconds) {
   const auto local = NbaUwpLocalState();
   if (local.empty()) return;
   std::vector<std::pair<uint64_t, uint32_t>> v(counts.begin(), counts.end());
@@ -106,7 +113,7 @@ void Dump(const Api& api, const std::unordered_map<uint64_t, uint32_t>& counts,
 
   FILE* f = nullptr;
   if (_wfopen_s(&f, (local / "profile.txt").c_str(), L"w") != 0 || !f) return;
-  std::fprintf(f, "# %llu samples over %.0f s; count, then module+offset\n",
+  std::fprintf(f, "# %llu samples over %.0f s; count, module+offset, thread\n",
                static_cast<unsigned long long>(total), seconds);
   std::vector<std::pair<std::string, uint64_t>> threads(per_thread.begin(), per_thread.end());
   std::sort(threads.begin(), threads.end(),
@@ -121,7 +128,9 @@ void Dump(const Api& api, const std::unordered_map<uint64_t, uint32_t>& counts,
     std::string name;
   };
   std::vector<Mod> mods;
-  for (const auto& [rip, n] : v) {
+  for (const auto& [key, n] : v) {
+    const uint64_t rip = key & kAddressMask;
+    const size_t slot = size_t(key >> kSlotShift);
     HMODULE m = nullptr;
     std::string name = "?";
     uintptr_t base = 0;
@@ -145,8 +154,9 @@ void Dump(const Api& api, const std::unordered_map<uint64_t, uint32_t>& counts,
       }
       name = it->name;
     }
-    std::fprintf(f, "%u %s+0x%llx\n", n, name.c_str(),
-                 static_cast<unsigned long long>(rip - base));
+    std::fprintf(f, "%u %s+0x%llx %s\n", n, name.c_str(),
+                 static_cast<unsigned long long>(rip - base),
+                 slot < names.size() ? names[slot].c_str() : "?");
   }
   std::fclose(f);
 }
@@ -162,6 +172,7 @@ void Run(rex::Runtime* runtime) {
   counts.reserve(1 << 16);
   std::unordered_map<std::string, uint64_t> per_thread;
   std::vector<Watched> watched;
+  std::vector<std::string> names;   // slot -> thread name, never shrinks
   uint64_t total = 0;
   const auto start = std::chrono::steady_clock::now();
   auto last_list = start - std::chrono::hours(1);
@@ -177,7 +188,17 @@ void Run(rex::Runtime* runtime) {
           rex::thread::Thread* native = t->thread();
           if (!native) continue;
           HANDLE h = static_cast<HANDLE>(native->native_handle());
-          Watched w{h, native->name(), 0};
+          Watched w{h, native->name(), 0, 0};
+          // No spaces: profile.txt is read a word at a time.
+          for (char& ch : w.name) {
+            if (ch == ' ') ch = '_';
+          }
+          auto at = std::find(names.begin(), names.end(), w.name);
+          if (at == names.end() && names.size() < 0xFFFF) {
+            names.push_back(w.name);
+            at = names.end() - 1;
+          }
+          w.slot = at == names.end() ? 0 : uint16_t(at - names.begin());
           for (const Watched& o : watched) {
             if (o.handle == h) w.cpu = o.cpu;
           }
@@ -198,13 +219,13 @@ void Run(rex::Runtime* runtime) {
       const BOOL got = api.get_context(w.handle, &ctx);
       api.resume(w.handle);
       if (!got) continue;
-      ++counts[ctx.Rip];
+      ++counts[(uint64_t(w.slot) << kSlotShift) | (ctx.Rip & kAddressMask)];
       ++per_thread[w.name];
       ++total;
     }
     if (now - last_dump > std::chrono::seconds(15)) {
       last_dump = now;
-      Dump(api, counts, per_thread, total,
+      Dump(api, counts, per_thread, names, total,
            std::chrono::duration<double>(now - start).count());
     }
   }

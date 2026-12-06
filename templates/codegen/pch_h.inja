@@ -357,30 +357,7 @@ inline std::atomic<i32>& ppc_global_lock_count_() {
 extern void NbaTraceIndirect(uint32_t target, PPCContext& ctx);
 extern void NbaCheckR1(uint32_t target, uint32_t r1_before, PPCContext& ctx);
 
-// Guarded diagnostic dispatch. Traces the two kernel thunks the memory.cfg
-// load reaches indirectly, and compares r1 across every indirect call so the
-// call that loses the guest stack pointer names itself.
-#undef REX_CALL_INDIRECT_FUNC
-#define REX_CALL_INDIRECT_FUNC(x)                                                          \
-  do {                                                                                     \
-    REX_PROFILE_INDIRECT_DISPATCH();                                                       \
-    uint32_t rex_indirect_target_ = (uint32_t)(x);                                         \
-    if (rex_indirect_target_ == 0x82B1884Cu ||                                             \
-        rex_indirect_target_ == 0x82B1891Cu) [[unlikely]] {                                \
-      NbaTraceIndirect(rex_indirect_target_, ctx);                                         \
-    }                                                                                      \
-    uint32_t rex_r1_before_ = ctx.r1.u32;                                                  \
-    PPCFunc* rex_indirect_func_;                                                           \
-    if ((uint32_t)(rex_indirect_target_ - REX_CODE_BASE) <                                 \
-        REX_CODE_SIZE + REX_THUNK_RESERVE_SIZE) [[likely]] {                               \
-      rex_indirect_func_ = REX_LOOKUP_FUNC(base, rex_indirect_target_);                    \
-    } else {                                                                               \
-      rex_indirect_func_ = nullptr;                                                        \
-    }                                                                                      \
-    if (!rex_indirect_func_) [[unlikely]] {                                                \
-      ctx.last_indirect_target = rex_indirect_target_;                                     \
-      rex_indirect_func_ = rex::runtime::ResolveIndirectFunction(rex_indirect_target_);    \
-    }                                                                                      \
-    rex_indirect_func_(ctx, base);                                                         \
-    NbaCheckR1(rex_indirect_target_, rex_r1_before_, ctx);                                 \
-  } while (0)
+// The diagnostic dispatch that traced the memory.cfg load and checked r1
+// across every indirect call is gone: both problems are long fixed, and it
+// cost every virtual call in the game a compare and an out-of-line call. The
+// SDK's own REX_CALL_INDIRECT_FUNC, included above, is used as it is.
