@@ -34,3 +34,13 @@ headless = true
 # waits as the game asks.
 gpu_frame_wait_address = 0x07243004
 gpu_frame_wait_max_us = 0
+
+# With the frame wait cut short (above), a match spends a fifth of the GPU
+# thread waiting for the console's GPU to finish. Each of these makes it
+# wait partway through a frame: an occlusion query (is something visible?)
+# waits for the GPU's answer at once, and memexport readback copies what
+# shaders wrote back for the CPU. Both off; if an effect goes missing in a
+# match, one of them is the cause. (Off before, in 1.0.5x, they bought
+# nothing, but then every frame waited out a whole refresh anyway.)
+occlusion_query_enable = false
+readback_memexport = false

@@ -1,0 +1,108 @@
+diff --git a/include/rex/graphics/d3d12/command_processor.h b/include/rex/graphics/d3d12/command_processor.h
+index 96d362b..b72ed63 100644
+--- a/include/rex/graphics/d3d12/command_processor.h
++++ b/include/rex/graphics/d3d12/command_processor.h
+@@ -44,6 +44,15 @@
+ 
+ namespace rex::graphics::d3d12 {
+ 
++// OpenJam: which kind of wait for the console's GPU is in progress, for the
++// per-kind totals in the log. Only the GPU thread waits on these.
++extern int g_openjam_wait_site;
++struct OpenJamWaitSite {
++  int previous;
++  explicit OpenJamWaitSite(int site) : previous(g_openjam_wait_site) { g_openjam_wait_site = site; }
++  ~OpenJamWaitSite() { g_openjam_wait_site = previous; }
++};
++
+ class D3D12CommandProcessor : public CommandProcessor {
+  public:
+   explicit D3D12CommandProcessor(D3D12GraphicsSystem* graphics_system,
+@@ -326,6 +335,7 @@ class D3D12CommandProcessor : public CommandProcessor {
+   // need to be fulfilled before actually submitting the command list.
+   bool CanEndSubmissionImmediately() const;
+   bool AwaitAllQueueOperationsCompletion() {
++    OpenJamWaitSite site(3);
+     CheckSubmissionFence(submission_current_);
+     return submission_completed_ + 1 >= submission_current_;
+   }
+diff --git a/src/graphics/d3d12/command_processor.cpp b/src/graphics/d3d12/command_processor.cpp
+index a9270fa..eb4f158 100644
+--- a/src/graphics/d3d12/command_processor.cpp
++++ b/src/graphics/d3d12/command_processor.cpp
+@@ -3107,20 +3107,44 @@ bool D3D12CommandProcessor::IssueCopy_ReadbackResolvePath() {
+ // OpenJam: how long the GPU translation thread has spent waiting for the
+ // host GPU, for the frame rate report in the host app - a lot of it means
+ // the GPU, not the CPU, is what holds frames back.
++int g_openjam_wait_site = 0;
+ static std::atomic<uint64_t> g_openjam_gpu_wait_ns{0};
+ // Exported: this is the GPU plugin, which the app finds at run time.
+ extern "C" __declspec(dllexport) uint64_t OpenJamGpuWaitNs() {
+   return g_openjam_gpu_wait_ns.load(std::memory_order_relaxed);
+ }
+ namespace {
++// OpenJam: what each wait for the console's GPU was for, logged every ten
++// seconds - in a match the GPU thread spent a fifth of its time in these.
++const char* const kOpenJamWaitSites[] = {"other", "frame-throttle", "occlusion-query",
++                                         "await-all (readback/resolve)"};
++uint64_t g_openjam_site_ns[4] = {};
++uint64_t g_openjam_site_count[4] = {};
++std::chrono::steady_clock::time_point g_openjam_site_since{};
+ void OpenJamTimedWait(HANDLE event) {
+   const auto start = std::chrono::steady_clock::now();
+   WaitForSingleObject(event, INFINITE);
+-  g_openjam_gpu_wait_ns.fetch_add(
+-      uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(
+-                   std::chrono::steady_clock::now() - start)
+-                   .count()),
+-      std::memory_order_relaxed);
++  const auto end = std::chrono::steady_clock::now();
++  const uint64_t ns =
++      uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count());
++  g_openjam_gpu_wait_ns.fetch_add(ns, std::memory_order_relaxed);
++  const int site = g_openjam_wait_site;
++  g_openjam_site_ns[site] += ns;
++  ++g_openjam_site_count[site];
++  if (g_openjam_site_since == std::chrono::steady_clock::time_point{}) {
++    g_openjam_site_since = end;
++  }
++  const double secs = std::chrono::duration<double>(end - g_openjam_site_since).count();
++  if (secs >= 10.0) {
++    for (int i = 0; i < 4; ++i) {
++      if (!g_openjam_site_count[i]) continue;
++      REXGPU_WARN("GPU fence wait {}: {:.1f}/s, {:.1f} ms/s", kOpenJamWaitSites[i],
++                  g_openjam_site_count[i] / secs, g_openjam_site_ns[i] / 1e6 / secs);
++      g_openjam_site_ns[i] = 0;
++      g_openjam_site_count[i] = 0;
++    }
++    g_openjam_site_since = end;
++  }
+ }
+ }  // namespace
+ 
+@@ -3299,8 +3323,11 @@ bool D3D12CommandProcessor::BeginSubmission(bool is_guest_command) {
+   // Check the fence - needed for all kinds of submissions (to reclaim transient
+   // resources early) and specifically for frames (not to queue too many), and
+   // await the availability of the current frame.
+-  CheckSubmissionFence(is_opening_frame ? closed_frame_submissions_[frame_current_ % kQueueFrames]
+-                                        : 0);
++  {
++    OpenJamWaitSite site(1);
++    CheckSubmissionFence(is_opening_frame ? closed_frame_submissions_[frame_current_ % kQueueFrames]
++                                          : 0);
++  }
+   // TODO(Triang3l): If failed to await (completed submission < awaited frame
+   // submission), do something like dropping the draw command that wanted to
+   // open the frame.
+@@ -4966,7 +4993,10 @@ bool D3D12CommandProcessor::EndGuestOcclusionQuery(
+   }
+ 
+   uint64_t query_submission = submission_current_ ? submission_current_ - 1 : 0;
+-  CheckSubmissionFence(query_submission);
++  {
++    OpenJamWaitSite site(2);
++    CheckSubmissionFence(query_submission);
++  }
+   if (submission_completed_ < query_submission) {
+     return false;
+   }
