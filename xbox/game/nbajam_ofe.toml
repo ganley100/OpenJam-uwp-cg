@@ -16,7 +16,7 @@ frame_rate_limit = 0
 # same frame, at 60 a second, that held a match to 15. present_interval 1
 # or more waits for that many display refreshes; present_fps_limit caps the
 # frames shown a second (it was 30, and a match then drew a steady 30).
-present_interval = 0
+present_interval = 2
 present_fps_limit = 0
 
 # Message boxes the game puts up (XamShowMessageBoxUI) are answered with
@@ -32,7 +32,7 @@ headless = true
 # gpu_frame_wait_max_us is how long the wait may last: 0 starts the next
 # frame at once; 16000 is about a refresh. gpu_frame_wait_address = 0
 # waits as the game asks.
-gpu_frame_wait_address = 0x07243004
+gpu_frame_wait_address = 0
 gpu_frame_wait_max_us = 0
 
 # With the frame wait cut short (above), a match spends a fifth of the GPU
@@ -50,3 +50,10 @@ readback_memexport = false
 # eligible texture is GPU work the game never asked for. (480p mode, tried
 # in 1.1.81, changed nothing: the game draws its own frame size.)
 anisotropic_override = -1
+
+# A locked 30 in matches, every frame on screen for exactly two refreshes:
+# the GPU's wait for the last frame to be shown is back as the game asks
+# (gpu_frame_wait_address = 0 above; 0x07243004 cut it short, for up to
+# ~39 a second but unevenly), and present_interval = 2 holds each frame for
+# two of the TV's refreshes. Menus run at 30 too. The game's own pace is
+# untouched: it still updates 60 times a second.
