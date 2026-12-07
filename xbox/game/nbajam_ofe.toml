@@ -44,3 +44,11 @@ gpu_frame_wait_max_us = 0
 # nothing, but then every frame waited out a whole refresh anyway.)
 occlusion_query_enable = false
 readback_memexport = false
+
+# Tell the game the console is in a 480p widescreen mode, so it draws a
+# smaller frame and the console scales it up to the TV: in a match the GPU
+# thread waits on the console's GPU about a sixth of the time. Tried in
+# 1.0.5x and dropped as no help, but then every frame waited out a whole
+# refresh regardless. 1280 x 720 is the game's own HD frame.
+video_mode_width = 854
+video_mode_height = 480
