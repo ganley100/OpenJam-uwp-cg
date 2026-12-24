@@ -92,8 +92,8 @@ class NbajamOfeApp : public rex::ReXApp {
   // friends working.
   //
   // The one thing it cannot preserve is an explicit `--license_mask=0`, which
-  // is indistinguishable from the default. To look at the trial-only screens
-  // under `data/xenon/fe/bounce/screens/trial`, comment out the line below.
+  // is indistinguishable from the default. To play the trial, under
+  // `data/xenon/fe/bounce/screens/trial`, pass `--trial` instead.
   void OnPreSetup(rex::RuntimeConfig& config) override {
     // First thing of all, and before the guest's memory is mapped: if this
     // process is a mod swap, the one it replaced may still be holding the
@@ -112,7 +112,10 @@ class NbajamOfeApp : public rex::ReXApp {
     if (config.gpu_plugin.empty()) {
       config.gpu_plugin = "xenos";      // otherwise the window is black
     }
-    if (REXCVAR_GET(license_mask) == 0u) {
+    if (NbaTrial()) {
+      // Take "bought" away and nothing else: a trial is never a way in.
+      REXCVAR_SET(license_mask, REXCVAR_GET(license_mask) & ~1u);
+    } else if (REXCVAR_GET(license_mask) == 0u) {
       REXCVAR_SET(license_mask, 1u);
     }
     // Windowed unless someone asks for otherwise. The runtime starts
@@ -208,6 +211,11 @@ class NbajamOfeApp : public rex::ReXApp {
       paths.user_data_root = docs / "saves";
     }
 #endif
+    // The trial and the full game never share a save.
+    if (NbaTrial() && !paths.user_data_root.empty()) {
+      paths.user_data_root /= "trial";
+      std::filesystem::create_directories(paths.user_data_root, ec);
+    }
     // And this is the only place that knows which root won, which is what a
     // swap needs to find the list of mods and its place in it.
     NbaModSwapUseRoot(paths.game_data_root);

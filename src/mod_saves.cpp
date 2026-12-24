@@ -35,6 +35,16 @@
 #include <fstream>
 #include <string>
 
+#include <rex/cvar.h>
+
+// Off by default. With it on, the licence answer has bit 0 (bought) cleared,
+// so the game runs its own trial mode with its own limits; see OnPreSetup in
+// src/nbajam_ofe_app.h. Its saves go to a "trial" folder of their own.
+REXCVAR_DEFINE_BOOL(trial, false, "Game",
+                    "Play as the trial (never unlocks anything); trial saves are kept apart");
+
+bool NbaTrial() { return REXCVAR_GET(trial); }
+
 std::filesystem::path NbaSavePath(const std::filesystem::path& game_root) {
   if (game_root.empty()) {
     return {};

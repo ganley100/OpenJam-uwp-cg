@@ -12,7 +12,8 @@ What differs from tools/dlc.py's instance, which does the work:
 - the disc's own menu stays (the mod list only works in this port);
 - data/ps3 is a real copy, because a USB drive for an Xbox has no links;
 - an unpacked game no longer carries its licence, so shelf.txt keeps what the
-  download says. A copy that was never bought only makes a trial.
+  download says. A bought copy makes two folders, "<name>" (the full game)
+  and "<name> (Trial)", kept separate; one never bought makes only the trial.
 """
 import argparse
 import shutil
@@ -86,10 +87,24 @@ def main(argv=None):
     # Only this port reads these two.
     (out / dlc.SAVE_MARKER).unlink()
     (out / dlc.SAVE_DIR).rmdir()
-    (out / "shelf.txt").write_text("name={}\nversions={}\n".format(
-        args.name, "trial,full" if bought else "trial"), encoding="utf-8")
-    size = sum(p.stat().st_size for p, _ in dlc.rel_files(out))
-    print("done: {} ({:.1f} GB, {})".format(out, size / 1e9, "trial and full game" if bought else "trial"))
+    # The trial and the full game are two games in Shelf, each in a folder of
+    # its own, so neither can be started as the other and their saves stay
+    # apart. The trial is the same files; Shelf starts it with the licence's
+    # "bought" bit taken away, and the game runs its own trial with its own
+    # limits. A copy that was never bought makes only the trial.
+    trial = out.with_name(out.name + " (Trial)")
+    if trial.exists():
+        print("{} is already there. Move or remove it first.".format(trial))
+        return 1
+    if bought:
+        shutil.copytree(out, trial)
+        (out / "shelf.txt").write_text("name={}\nversions=full\n".format(args.name), encoding="utf-8")
+    else:
+        out.rename(trial)
+    (trial / "shelf.txt").write_text("name={} (Trial)\nversions=trial\n".format(args.name), encoding="utf-8")
+    for folder in ([out] if bought else []) + [trial]:
+        size = sum(p.stat().st_size for p, _ in dlc.rel_files(folder))
+        print("done: {} ({:.1f} GB)".format(folder, size / 1e9))
     return 0
 
 

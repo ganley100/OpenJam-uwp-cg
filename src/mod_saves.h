@@ -16,3 +16,7 @@ std::filesystem::path NbaSavePath(const std::filesystem::path& game_root);
 // Returns `user_data_root` unchanged when the root asks for nothing.
 std::filesystem::path NbaSaveRootFor(const std::filesystem::path& user_data_root,
                                      const std::filesystem::path& game_root);
+
+// `--trial`: play the game as its trial. It only ever takes the licence away,
+// never grants one, and the trial's saves are kept apart from the full game's.
+bool NbaTrial();
